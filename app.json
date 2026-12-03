@@ -65,6 +65,12 @@
           "defaultChannel": "reminders"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "512dddce-b617-423a-bf76-d4103210c30e"
+      }
+    },
+    "owner": "mshirhaans"
   }
 }
