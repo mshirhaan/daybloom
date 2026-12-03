@@ -1,27 +1,27 @@
 {
   "expo": {
-    "name": "Daybloom",
-    "slug": "daybloom",
-    "scheme": "daybloom",
-    "version": "1.0.0",
-    "description": "Plan your day in seconds. A visual daily planner with live countdowns and gentle reminders. Free forever.",
+    "name": "Falah",
+    "slug": "falah",
+    "scheme": "falah",
+    "version": "1.1.0",
+    "description": "Falah: Muslim Day Planner. Plan your day around Salah with prayer times and adhan, Quran and dhikr tracking, a visual timeline and gentle reminders. Free forever.",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#F7F5F2",
+    "backgroundColor": "#F6F5F0",
     "ios": {
-      "bundleIdentifier": "app.daybloom.planner",
-      "buildNumber": "1",
+      "bundleIdentifier": "app.falah.planner",
+      "buildNumber": "2",
       "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
-      "package": "app.daybloom.planner",
-      "versionCode": 1,
+      "package": "app.falah.planner",
+      "versionCode": 2,
       "adaptiveIcon": {
-        "backgroundColor": "#FF6A55",
+        "backgroundColor": "#0E9077",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -30,7 +30,9 @@
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.SCHEDULE_EXACT_ALARM",
         "android.permission.RECEIVE_BOOT_COMPLETED",
-        "android.permission.VIBRATE"
+        "android.permission.VIBRATE",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
       ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
@@ -51,7 +53,7 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 120,
           "resizeMode": "contain",
-          "backgroundColor": "#F7F5F2",
+          "backgroundColor": "#F6F5F0",
           "dark": {
             "backgroundColor": "#111017"
           }
@@ -60,17 +62,24 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/android-icon-monochrome.png",
-          "color": "#FF6A55",
-          "defaultChannel": "reminders"
+          "icon": "./assets/notification-icon.png",
+          "color": "#0E9F7E",
+          "defaultChannel": "reminders",
+          "sounds": [
+            "./assets/sounds/adhan.wav"
+          ]
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Falah uses your location once to calculate accurate prayer times for your city. It never leaves your phone.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "isAndroidBackgroundLocationEnabled": false,
+          "isIosBackgroundLocationEnabled": false
         }
       ]
-    ],
-    "extra": {
-      "eas": {
-        "projectId": "512dddce-b617-423a-bf76-d4103210c30e"
-      }
-    },
-    "owner": "mshirhaans"
+    ]
   }
 }

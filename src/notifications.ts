@@ -1,7 +1,10 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
+import { PRAYERS, PRAYER_EMOJI, prayerLabel, prayerTimesFor, resolveStart } from './prayer';
 import type { Settings, Task } from './types';
 import { addDays, fmtDuration, fmtTime, fromKey, occursOn, todayKey } from './time';
+
+export const ADHAN_FILE = 'adhan.wav';
 
 const isWeb = Platform.OS === 'web';
 const HORIZON_DAYS = 7;
@@ -30,7 +33,20 @@ export async function setupChannels() {
     name: 'Wake up & bedtime',
     importance: Notifications.AndroidImportance.MAX,
     vibrationPattern: [0, 400, 200, 400, 200, 400],
-    lightColor: '#FFA05A',
+    lightColor: '#F6C667',
+  });
+  await Notifications.setNotificationChannelAsync('prayer', {
+    name: 'Prayer times (notification sound)',
+    importance: Notifications.AndroidImportance.HIGH,
+    vibrationPattern: [0, 300, 150, 300],
+    lightColor: '#0E9F7E',
+  });
+  await Notifications.setNotificationChannelAsync('adhan', {
+    name: 'Prayer times (adhan)',
+    importance: Notifications.AndroidImportance.MAX,
+    sound: ADHAN_FILE,
+    vibrationPattern: [0, 300, 150, 300],
+    lightColor: '#0E9F7E',
   });
 }
 
@@ -72,7 +88,8 @@ interface Planned {
   at: Date;
   title: string;
   body: string;
-  channel: 'reminders' | 'wake';
+  channel: 'reminders' | 'wake' | 'prayer' | 'adhan';
+  alarm?: boolean;
 }
 
 function at(dateKey: string, minutes: number) {
@@ -95,18 +112,44 @@ export function planReminders(
     const day = addDays(t0, i);
     const list = tasks
       .filter((t) => occursOn(t, day) && !skips[`${t.id}@${day}`] && t.start !== null)
-      .sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
+      .map((t) => ({ t, start: resolveStart(t, day, s)! }))
+      .sort((a, b) => a.start - b.start);
+    const times = prayerTimesFor(day, s.prayer);
+    if (times) {
+      for (const name of PRAYERS) {
+        const mode = s.prayer.alert[name];
+        if (mode === 'off' || done[`prayer:${name}@${day}`]) continue;
+        const label = prayerLabel(name, times);
+        const useAdhan = mode === 'adhan' && s.prayer.adhanSound;
+        out.push({
+          at: at(day, times[name]),
+          title: `${PRAYER_EMOJI[name]} ${label} · ${fmtTime(times[name], s.use24h)}`,
+          body: name === 'fajr' ? 'Prayer is better than sleep. Time for Fajr.' : `It’s time for ${label}.`,
+          channel: useAdhan ? 'adhan' : 'prayer',
+        });
+        if (s.prayer.before) {
+          out.push({
+            at: at(day, times[name] - s.prayer.before),
+            title: `${PRAYER_EMOJI[name]} ${label} in ${s.prayer.before} min`,
+            body: `At ${fmtTime(times[name], s.use24h)}. Time to get ready for wudu.`,
+            channel: 'prayer',
+          });
+        }
+      }
+    }
 
     if (s.wakeAlarm) {
-      const first = list.find((t) => (t.start ?? 0) >= s.wake);
+      const first = list.find((x) => x.start >= s.wake)?.t;
+      const firstStart = list.find((x) => x.start >= s.wake)?.start;
       const count = list.length;
       out.push({
         at: at(day, s.wake),
         title: '☀️ Rise and shine',
         body: count
-          ? `${count} thing${count > 1 ? 's' : ''} planned today.${first ? ` First up: ${first.emoji} ${first.title} at ${fmtTime(first.start!, s.use24h)}.` : ''}`
+          ? `${count} thing${count > 1 ? 's' : ''} planned today.${first ? ` First up: ${first.emoji} ${first.title} at ${fmtTime(firstStart!, s.use24h)}.` : ''}`
           : 'A fresh day. Take a minute to plan it.',
         channel: 'wake',
+        alarm: true,
       });
     }
     if (s.windDown) {
@@ -118,9 +161,8 @@ export function planReminders(
       });
     }
 
-    list.forEach((t, idx) => {
+    list.forEach(({ t, start }, idx) => {
       if (done[`${t.id}@${day}`]) return;
-      const start = t.start!;
       if (t.reminder !== null) {
         out.push({
           at: at(day, start - t.reminder),
@@ -137,7 +179,7 @@ export function planReminders(
         out.push({
           at: at(day, start + t.duration),
           title: `✅ Time’s up: ${t.title}`,
-          body: next ? `Next: ${next.emoji} ${next.title} at ${fmtTime(next.start!, s.use24h)}` : 'Nice work. Nothing else scheduled after this.',
+          body: next ? `Next: ${next.t.emoji} ${next.t.title} at ${fmtTime(next.start, s.use24h)}` : 'Nice work. Nothing else scheduled after this.',
           channel: 'reminders',
         });
       }
@@ -159,12 +201,12 @@ async function syncOnce([tasks, done, skips, s]: SyncArgs) {
   await Notifications.cancelAllScheduledNotificationsAsync();
   for (const p of planReminders(tasks, done, skips, s)) {
     await Notifications.scheduleNotificationAsync({
-      content: { title: p.title, body: p.body, sound: true },
+      content: { title: p.title, body: p.body, sound: p.channel === 'adhan' ? ADHAN_FILE : true },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: p.at,
         channelId: p.channel,
-        delivery: p.channel === 'wake' && p.title.startsWith('☀️') ? 'alarmClock' : 'bestEffort',
+        delivery: p.alarm ? 'alarmClock' : 'bestEffort',
       },
     });
   }
@@ -191,10 +233,14 @@ export async function syncReminders(tasks: Task[], done: Record<string, true>, s
   }
 }
 
-export async function sendTestNotification() {
+export async function sendTestNotification(kind: 'reminder' | 'adhan' = 'reminder') {
   if (isWeb) return;
+  await setupChannels();
+  const adhan = kind === 'adhan';
   await Notifications.scheduleNotificationAsync({
-    content: { title: '🌸 Daybloom reminders are on', body: 'This is how your reminders will look.', sound: true },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 3, channelId: 'reminders' },
+    content: adhan
+      ? { title: '🕌 Adhan preview', body: 'This is how prayer times will sound.', sound: ADHAN_FILE }
+      : { title: '🌿 Falah reminders are on', body: 'This is how your reminders will look.', sound: true },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 3, channelId: adhan ? 'adhan' : 'reminders' },
   });
 }

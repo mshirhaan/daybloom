@@ -1,15 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { describeAnchor, PRAYER_AR, PRAYER_EMOJI, prayerLabel, PRAYERS, prayerTimesFor } from '../prayer';
 import { useStore } from '../store';
 import { TASK_COLORS, tint, useTheme } from '../theme';
 import { fmtDuration, fmtTime, minutesNow } from '../time';
-import type { Occurrence } from '../types';
+import type { Occurrence, PrayerName } from '../types';
+import { Tasbih } from './Tasbih';
 import { haptic, Tap, Txt } from './ui';
 
 type Row =
   | { kind: 'anchor'; min: number; emoji: string; title: string; sub: string; id: string }
   | { kind: 'task'; occ: Occurrence }
+  | { kind: 'prayer'; name: PrayerName; label: string; min: number; key: string }
   | { kind: 'gap'; from: number; to: number }
   | { kind: 'now'; min: number };
 
@@ -18,6 +21,7 @@ const PILL_W = 46;
 
 export function Timeline({
   occ,
+  date,
   isToday,
   isPast,
   now,
@@ -25,6 +29,7 @@ export function Timeline({
   onAddAt,
 }: {
   occ: Occurrence[];
+  date: string;
   isToday: boolean;
   isPast: boolean;
   now: Date;
@@ -32,16 +37,25 @@ export function Timeline({
   onAddAt: (min: number | null) => void;
 }) {
   const t = useTheme();
-  const { settings, toggleDone } = useStore();
+  const { settings, toggleDone, done: doneMap, counts, setCount } = useStore();
+  const [counter, setCounter] = useState<Occurrence | null>(null);
+  const dayTimes = prayerTimesFor(date, settings.prayer);
   const fmt = (m: number) => fmtTime(m, settings.use24h);
   const nowMin = minutesNow(now);
 
   // Build ordered rows: wake anchor, tasks, bed anchor, with free gaps and a "now" marker.
-  const timed = occ.filter((o) => o.task.start !== null);
+  const timed = occ.filter((o) => o.start !== null);
   type El = { start: number; end: number; row: Row };
   const els: El[] = [
     { start: settings.wake, end: settings.wake, row: { kind: 'anchor' as const, id: 'wake', min: settings.wake, emoji: '☀️', title: 'Rise and shine', sub: 'Wake up' } },
-    ...timed.map((o) => ({ start: o.task.start!, end: o.task.start! + o.task.duration, row: { kind: 'task', occ: o } as Row })),
+    ...timed.map((o) => ({ start: o.start!, end: o.start! + o.task.duration, row: { kind: 'task', occ: o } as Row })),
+    ...(dayTimes
+      ? PRAYERS.map((name) => ({
+          start: dayTimes[name],
+          end: dayTimes[name] + 10,
+          row: { kind: 'prayer', name, label: prayerLabel(name, dayTimes), min: dayTimes[name], key: `prayer:${name}@${date}` } as Row,
+        }))
+      : []),
     { start: settings.bed, end: settings.bed, row: { kind: 'anchor' as const, id: 'bed', min: settings.bed, emoji: '🌙', title: 'Bedtime', sub: `Wind down from ${fmt(settings.bed - settings.windDownLead)}` } },
   ].sort((a, b) => a.start - b.start || (a.row.kind === 'anchor' && (a.row as any).id === 'wake' ? -1 : 0));
 
@@ -60,7 +74,7 @@ export function Timeline({
   }
   if (!nowPlaced) rows.push({ kind: 'now', min: nowMin });
 
-  const anytime = occ.filter((o) => o.task.start === null);
+  const anytime = occ.filter((o) => o.start === null);
 
   return (
     <View style={{ marginTop: 18 }}>
@@ -99,6 +113,42 @@ export function Timeline({
           );
         }
 
+        if (r.kind === 'prayer') {
+          const prayed = !!doneMap[r.key];
+          const past = isPast || (isToday && nowMin > r.min + 30);
+          return (
+            <View key={r.key} style={s.row}>
+              <Txt w="semibold" size={12.5} color={t.primary} style={s.time}>
+                {fmt(r.min)}
+              </Txt>
+              <View style={s.pillCol}>
+                {line}
+                <View style={[s.anchor, { backgroundColor: prayed ? t.primary : t.primary + '22', borderColor: t.bg }]}>
+                  <Txt size={17}>{PRAYER_EMOJI[r.name]}</Txt>
+                </View>
+              </View>
+              <View style={[s.body, s.prayerBody, { backgroundColor: t.primary + (t.dark ? '1C' : '10'), borderColor: t.primary + '30', opacity: past && !prayed ? 0.75 : 1 }]}>
+                <View style={{ flex: 1 }}>
+                  <Txt w="bold" size={15.5} color={t.text}>
+                    {r.label} <Txt w="medium" size={13.5} color={t.primary}>{PRAYER_AR[r.name]}</Txt>
+                  </Txt>
+                  <Txt w="medium" size={12.5} muted>
+                    {prayed ? 'Prayed · alhamdulillah' : settings.prayer.alert[r.name] === 'off' ? 'Salah · no alert' : 'Salah'}
+                  </Txt>
+                </View>
+                <Check
+                  done={prayed}
+                  color={t.primary}
+                  onPress={() => {
+                    haptic(prayed ? 'light' : 'success');
+                    toggleDone(r.key);
+                  }}
+                />
+              </View>
+            </View>
+          );
+        }
+
         if (r.kind === 'anchor') {
           const past = isPast || (isToday && nowMin > r.min);
           return (
@@ -126,7 +176,8 @@ export function Timeline({
 
         const { task, done, key } = r.occ;
         const c = TASK_COLORS[task.color];
-        const start = task.start!;
+        const start = r.occ.start!;
+        const count = counts[key] ?? 0;
         const end = start + task.duration;
         const running = isToday && !done && nowMin >= start && nowMin < end;
         const h = Math.max(52, Math.min(132, task.duration * 0.95));
@@ -150,6 +201,24 @@ export function Timeline({
                   {task.repeat !== 'none' ? '  ↻' : ''}
                   {task.reminder !== null ? '  🔔' : ''}
                 </Txt>
+                {(task.anchor || task.goal) && (
+                  <View style={s.tags}>
+                    {task.anchor && (
+                      <View style={[s.tag, { backgroundColor: t.primary + '18' }]}>
+                        <Txt w="semibold" size={11.5} color={t.primary}>
+                          🕌 {describeAnchor(task)}
+                        </Txt>
+                      </View>
+                    )}
+                    {task.goal && (
+                      <View style={[s.tag, { backgroundColor: tint(c, t) }]}>
+                        <Txt w="semibold" size={11.5} color={c}>
+                          {task.goal.unit === 'pages' ? `📖 ${task.goal.amount} page${task.goal.amount > 1 ? 's' : ''}` : `📿 ${Math.min(count, task.goal.amount)}/${task.goal.amount}`}
+                        </Txt>
+                      </View>
+                    )}
+                  </View>
+                )}
                 <Txt
                   w="bold"
                   size={16}
@@ -169,6 +238,7 @@ export function Timeline({
                 done={done}
                 color={c}
                 onPress={() => {
+                  if (!done && task.goal?.unit === 'times') return setCounter(r.occ);
                   haptic(done ? 'light' : 'success');
                   toggleDone(key);
                 }}
@@ -177,6 +247,14 @@ export function Timeline({
           </View>
         );
       })}
+      <Tasbih
+        visible={!!counter}
+        title={counter ? `${counter.task.emoji} ${counter.task.title}` : ''}
+        target={counter?.task.goal?.amount}
+        initial={counter ? counts[counter.key] ?? 0 : 0}
+        onChange={(n) => counter && setCount(counter.key, n, counter.task.goal?.amount)}
+        onClose={() => setCounter(null)}
+      />
 
       <View style={s.anyHead}>
         <Txt w="bold" size={12} muted style={{ letterSpacing: 0.8, textTransform: 'uppercase' }}>
@@ -255,6 +333,9 @@ const s = StyleSheet.create({
   nowRow: { flexDirection: 'row', alignItems: 'center', height: 22, zIndex: 2 },
   nowPill: { width: TIME_W - 6, paddingVertical: 3, borderRadius: 8, alignItems: 'center' },
   nowLine: { flex: 1, height: 2, borderRadius: 1, marginLeft: 6 },
+  prayerBody: { borderRadius: 16, borderWidth: 1, paddingHorizontal: 12, marginLeft: 8, marginVertical: 4 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 5 },
+  tag: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
   anyHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 28, marginBottom: 12 },
   smallAdd: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 },
   anyRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, marginBottom: 8 },

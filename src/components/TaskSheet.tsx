@@ -3,16 +3,19 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PRAYER_EMOJI, PRAYER_LABEL, PRAYERS, prayerTimesFor, resolveStart } from '../prayer';
 import { useStore } from '../store';
 import { COLOR_KEYS, ColorKey, F, TASK_COLORS, tint, useTheme } from '../theme';
 import { addDays, dayShort, fmtDuration, fmtTime, fromKey, minutesNow, relativeDayLabel, todayKey } from '../time';
-import type { Occurrence, Repeat, Task } from '../types';
+import type { Goal, Occurrence, PrayerAnchor, PrayerName, Repeat, Task } from '../types';
 import { haptic, Chip, SectionLabel, Tap, Txt } from './ui';
 import { TimeWheel } from './WheelPicker';
 
-const EMOJIS = ['✨', '💻', '📚', '📖', '✍️', '🧘', '🏃', '🏋️', '🚶', '🚴', '🥗', '🍳', '☕', '🥞', '💧', '💊', '😴', '🛁', '🧹', '🛒', '📞', '👥', '📧', '🎯', '💡', '🎨', '🎵', '🎮', '🙏', '❤️', '👶', '🐶', '🌱', '🚗', '✈️', '💰', '🏠', '📝', '🎓', '🧠'];
+const EMOJIS = ['✨', '📖', '📿', '🤲', '🕌', '🕋', '🌙', '💻', '📚', '📖', '✍️', '🧘', '🏃', '🏋️', '🚶', '🚴', '🥗', '🍳', '☕', '🥞', '💧', '💊', '😴', '🛁', '🧹', '🛒', '📞', '👥', '📧', '🎯', '💡', '🎨', '🎵', '🎮', '🙏', '❤️', '👶', '🐶', '🌱', '🚗', '✈️', '💰', '🏠', '📝', '🎓', '🧠'];
 
 const KEYWORDS: [RegExp, string][] = [
+  [/quran|qur'an|surah|surat|tilawa|recit/i, '📖'], [/dhikr|zikr|adhkar|azkar|tasbih|istighfar/i, '📿'],
+  [/durood|durud|darood|salawat|dua|du'a/i, '🤲'], [/masjid|mosque|jumu|salah|namaz|prayer|tahajjud|sunnah/i, '🕌'],
   [/run|jog/i, '🏃'], [/gym|workout|lift|exercise|train/i, '🏋️'], [/walk/i, '🚶'], [/bike|cycl/i, '🚴'],
   [/yoga|meditat|stretch|breath/i, '🧘'], [/read|book/i, '📖'], [/study|learn|class|course|homework/i, '📚'],
   [/write|journal|diary/i, '✍️'], [/code|work|focus|project/i, '💻'], [/meet|team|standup|sync/i, '👥'],
@@ -24,7 +27,20 @@ const KEYWORDS: [RegExp, string][] = [
   [/kid|baby|child/i, '👶'], [/draw|paint|design/i, '🎨'], [/plan|goal/i, '🎯'], [/idea|brainstorm/i, '💡'],
 ];
 
-const DURATIONS = [15, 30, 45, 60, 90, 120];
+const DURATIONS = [5, 10, 15, 30, 45, 60, 90, 120];
+
+type Template = Pick<Task, 'title' | 'emoji' | 'color' | 'duration' | 'repeat'> & { anchor: PrayerAnchor; goal?: Goal; friday?: boolean };
+const TEMPLATES: Template[] = [
+  { title: 'Quran', emoji: '📖', color: 'mint', duration: 20, repeat: 'daily', anchor: { prayer: 'fajr', side: 'after', gap: 15 }, goal: { unit: 'pages', amount: 4 } },
+  { title: 'Morning adhkar', emoji: '🌅', color: 'amber', duration: 10, repeat: 'daily', anchor: { prayer: 'fajr', side: 'after', gap: 10 } },
+  { title: 'Evening adhkar', emoji: '🌇', color: 'violet', duration: 10, repeat: 'daily', anchor: { prayer: 'asr', side: 'after', gap: 10 } },
+  { title: 'Durood Sharif', emoji: '🤲', color: 'pink', duration: 10, repeat: 'daily', anchor: { prayer: 'maghrib', side: 'after', gap: 10 }, goal: { unit: 'times', amount: 100 } },
+  { title: 'Tasbih', emoji: '📿', color: 'teal', duration: 5, repeat: 'daily', anchor: { prayer: 'isha', side: 'after', gap: 10 }, goal: { unit: 'times', amount: 100 } },
+  { title: 'Surah Al-Mulk', emoji: '🌙', color: 'slate', duration: 10, repeat: 'daily', anchor: { prayer: 'isha', side: 'after', gap: 30 } },
+  { title: 'Surah Al-Kahf', emoji: '🕋', color: 'sky', duration: 20, repeat: 'weekly', friday: true, anchor: { prayer: 'dhuhr', side: 'after', gap: 30 } },
+];
+const GAPS = [5, 10, 15, 30, 45, 60];
+const COUNTS = [33, 100, 300, 1000];
 const REMINDERS: { label: string; v: number | null }[] = [
   { label: 'None', v: null },
   { label: 'At start', v: 0 },
@@ -59,7 +75,13 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
   const [showEmojis, setShowEmojis] = useState(false);
   const [color, setColor] = useState<ColorKey>('coral');
   const [date, setDate] = useState(todayKey());
-  const [timed, setTimed] = useState(true);
+  const [mode, setMode] = useState<'time' | 'salah' | 'anytime'>('time');
+  const timed = mode !== 'anytime';
+  const [aPrayer, setAPrayer] = useState<PrayerName>('fajr');
+  const [aSide, setASide] = useState<'before' | 'after'>('after');
+  const [aGap, setAGap] = useState(10);
+  const [goalUnit, setGoalUnit] = useState<'none' | 'pages' | 'times'>('none');
+  const [goalAmt, setGoalAmt] = useState(4);
   const [start, setStart] = useState(540);
   const [showWheel, setShowWheel] = useState(false);
   const [duration, setDuration] = useState(30);
@@ -76,8 +98,13 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
       setEmojiPicked(true);
       setColor(e.color);
       setDate(e.repeat === 'none' ? e.date : target.occ!.date);
-      setTimed(e.start !== null);
-      setStart(e.start ?? 540);
+      setMode(e.start === null ? 'anytime' : e.anchor && settings.prayer.enabled ? 'salah' : 'time');
+      setStart(target.occ!.start ?? e.start ?? 540);
+      setAPrayer(e.anchor?.prayer ?? 'fajr');
+      setASide(e.anchor?.side ?? 'after');
+      setAGap(e.anchor?.gap ?? 10);
+      setGoalUnit(e.goal?.unit ?? 'none');
+      setGoalAmt(e.goal?.amount ?? 4);
       setDuration(e.duration || 30);
       setRepeat(e.repeat);
       setReminder(e.reminder);
@@ -89,8 +116,13 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
       const used = new Set(occurrencesFor(target.date).map((o) => o.task.color));
       setColor(COLOR_KEYS.find((c) => !used.has(c)) ?? 'coral');
       setDate(target.date);
-      setTimed(target.start !== null);
+      setMode(target.start === null ? 'anytime' : 'time');
       setStart(target.start ?? suggestStart(target.date));
+      setAPrayer('fajr');
+      setASide('after');
+      setAGap(10);
+      setGoalUnit('none');
+      setGoalAmt(4);
       setDuration(30);
       setRepeat('none');
       setReminder(settings.defaultReminder);
@@ -103,8 +135,8 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
   /** Next free slot: from now (or wake-up on other days), skipping past anything already planned. */
   function suggestStart(d: string) {
     const occ = occurrencesFor(d)
-      .filter((o) => o.task.start !== null)
-      .map((o) => [o.task.start!, o.task.start! + o.task.duration] as const)
+      .filter((o) => o.start !== null)
+      .map((o) => [o.start!, o.start! + o.task.duration] as const)
       .sort((x, y) => x[0] - y[0]);
     let m = d === todayKey() ? Math.ceil(minutesNow() / 15) * 15 : settings.wake + 30;
     for (const [st0, en] of occ) if (m >= st0 && m < en) m = Math.ceil(en / 5) * 5;
@@ -125,16 +157,20 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
       haptic('medium');
       return;
     }
+    const anchor: PrayerAnchor | undefined = mode === 'salah' ? { prayer: aPrayer, side: aSide, gap: aGap } : undefined;
+    const goal: Goal | undefined = goalUnit === 'none' ? undefined : { unit: goalUnit, amount: goalAmt };
     const base = {
       title: clean,
       emoji,
       color,
       date: editing && editing.repeat !== 'none' && repeat !== 'none' ? editing.date : date,
-      start: timed ? start : null,
+      start: mode === 'salah' ? anchoredStart ?? start : timed ? start : null,
       duration: timed ? duration : 0,
       repeat,
       reminder: timed ? reminder : null,
       notes: notes.trim(),
+      anchor,
+      goal,
     };
     if (editing) updateTask({ ...editing, ...base });
     else addTask(base);
@@ -159,6 +195,36 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
 
   const c = TASK_COLORS[color];
   const fmt = (m: number) => fmtTime(m, settings.use24h);
+  const salahReady = settings.prayer.enabled && settings.prayer.lat !== null;
+  const dayTimes = prayerTimesFor(date, settings.prayer);
+  const anchoredStart =
+    mode === 'salah' && dayTimes ? resolveStart({ anchor: { prayer: aPrayer, side: aSide, gap: aGap }, start: 0, duration } as Task, date, settings) : null;
+  const shownStart = anchoredStart ?? start;
+
+  const applyTemplate = (tp: Template) => {
+    haptic('select');
+    setTitle(tp.title);
+    setEmoji(tp.emoji);
+    setEmojiPicked(true);
+    setColor(tp.color);
+    setDuration(tp.duration);
+    setRepeat(tp.repeat);
+    setGoalUnit(tp.goal?.unit ?? 'none');
+    setGoalAmt(tp.goal?.amount ?? 4);
+    setAPrayer(tp.anchor.prayer);
+    setASide(tp.anchor.side);
+    setAGap(tp.anchor.gap);
+    if (tp.friday) {
+      let d = todayKey();
+      while (fromKey(d).getDay() !== 5) d = addDays(d, 1);
+      setDate(d);
+    }
+    if (salahReady) setMode('salah');
+    else {
+      setMode('time');
+      setStart(tp.anchor.prayer === 'fajr' ? settings.wake + 15 : tp.anchor.prayer === 'isha' ? settings.bed - 45 : 18 * 60);
+    }
+  };
   const days = Array.from({ length: 14 }, (_, i) => addDays(todayKey(), i));
   if (!days.includes(date)) days.unshift(date);
 
@@ -185,6 +251,18 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
             </View>
 
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 40 }} showsVerticalScrollIndicator={false}>
+              {!editing && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 12 }}>
+                  {TEMPLATES.map((tp) => (
+                    <Tap key={tp.title} onPress={() => applyTemplate(tp)} style={[st.tpl, { backgroundColor: t.surface, borderColor: t.line }]}>
+                      <Txt size={15}>{tp.emoji}</Txt>
+                      <Txt w="semibold" size={13} color={t.textSoft}>
+                        {tp.title}
+                      </Txt>
+                    </Tap>
+                  ))}
+                </ScrollView>
+              )}
               {/* Title + emoji */}
               <View style={[st.titleRow, { backgroundColor: tint(c, t, 0.8) }]}>
                 <Tap onPress={() => setShowEmojis((x) => !x)} style={[st.emojiBtn, { backgroundColor: tint(c, t, 1.6) }]}>
@@ -248,12 +326,15 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
               </ScrollView>
 
               <View style={[st.segment, { backgroundColor: t.surfaceAlt, marginTop: 14 }]}>
-                {[
-                  { l: 'At a time', v: true },
-                  { l: 'Anytime', v: false },
-                ].map((o) => (
-                  <Tap key={o.l} onPress={() => (haptic('select'), setTimed(o.v))} style={[st.segItem, timed === o.v && { backgroundColor: t.surface }]}>
-                    <Txt w="semibold" size={14} color={timed === o.v ? t.text : t.muted}>
+                {(
+                  [
+                    { l: 'At a time', v: 'time' },
+                    ...(salahReady ? [{ l: '🕌 Around Salah', v: 'salah' }] : []),
+                    { l: 'Anytime', v: 'anytime' },
+                  ] as { l: string; v: 'time' | 'salah' | 'anytime' }[]
+                ).map((o) => (
+                  <Tap key={o.l} onPress={() => (haptic('select'), setMode(o.v))} style={[st.segItem, mode === o.v && { backgroundColor: t.surface }]}>
+                    <Txt w="semibold" size={13.5} color={mode === o.v ? t.text : t.muted}>
                       {o.l}
                     </Txt>
                   </Tap>
@@ -262,13 +343,47 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
 
               {timed && (
                 <>
-                  <Tap onPress={() => setShowWheel((x) => !x)} style={[st.timeCard, { backgroundColor: t.surface, borderColor: showWheel ? c : t.line }]}>
+                  {mode === 'salah' && (
+                    <View style={[st.salahBox, { backgroundColor: t.surface, borderColor: t.line }]}>
+                      <View style={st.prayerRow}>
+                        {PRAYERS.map((n) => {
+                          const sel = n === aPrayer;
+                          return (
+                            <Tap key={n} onPress={() => (haptic('select'), setAPrayer(n))} style={[st.prayerChip, { backgroundColor: sel ? t.primary : t.surfaceAlt }]}>
+                              <Txt size={16}>{PRAYER_EMOJI[n]}</Txt>
+                              <Txt w="bold" size={12} color={sel ? '#fff' : t.textSoft}>
+                                {PRAYER_LABEL[n]}
+                              </Txt>
+                            </Tap>
+                          );
+                        })}
+                      </View>
+                      <View style={[st.segment, { backgroundColor: t.surfaceAlt, marginTop: 12 }]}>
+                        {(['before', 'after'] as const).map((sd) => (
+                          <Tap key={sd} onPress={() => (haptic('select'), setASide(sd))} style={[st.segItem, aSide === sd && { backgroundColor: t.surface }]}>
+                            <Txt w="semibold" size={14} color={aSide === sd ? t.text : t.muted}>
+                              {sd === 'before' ? `Before ${PRAYER_LABEL[aPrayer]}` : `After ${PRAYER_LABEL[aPrayer]}`}
+                            </Txt>
+                          </Tap>
+                        ))}
+                      </View>
+                      <View style={[st.wrap, { marginTop: 12 }]}>
+                        {GAPS.map((g) => (
+                          <Chip key={g} label={`${g} min ${aSide}`} active={aGap === g} color={t.primary} onPress={() => setAGap(g)} />
+                        ))}
+                      </View>
+                      <Txt w="medium" size={12.5} muted style={{ marginTop: 10 }}>
+                        Moves automatically as {PRAYER_LABEL[aPrayer]} time changes{dayTimes ? ` · ${PRAYER_LABEL[aPrayer]} is at ${fmt(dayTimes[aPrayer])} that day` : ''}.
+                      </Txt>
+                    </View>
+                  )}
+                  <Tap onPress={() => mode === 'time' && setShowWheel((x) => !x)} style={[st.timeCard, { backgroundColor: t.surface, borderColor: showWheel && mode === 'time' ? c : t.line }]}>
                     <View>
                       <Txt w="medium" size={12.5} muted>
                         Starts
                       </Txt>
                       <Txt w="extrabold" size={24} color={c}>
-                        {fmt(start)}
+                        {fmt(shownStart)}
                       </Txt>
                     </View>
                     <Ionicons name="arrow-forward" size={18} color={t.muted} />
@@ -277,11 +392,11 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
                         Ends
                       </Txt>
                       <Txt w="extrabold" size={24}>
-                        {fmt(start + duration)}
+                        {fmt(shownStart + duration)}
                       </Txt>
                     </View>
                   </Tap>
-                  {showWheel && (
+                  {showWheel && mode === 'time' && (
                     <View style={[st.wheelBox, { backgroundColor: t.surface, borderColor: t.line }]}>
                       <TimeWheel value={start} onChange={setStart} use24h={settings.use24h} />
                     </View>
@@ -309,6 +424,59 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
                     ))}
                   </View>
                 </>
+              )}
+
+              <SectionLabel>Track</SectionLabel>
+              <View style={st.wrap}>
+                {([
+                  { l: timed ? 'Just the time' : 'Just done/not done', v: 'none' },
+                  { l: '📖 Pages', v: 'pages' },
+                  { l: '📿 Count', v: 'times' },
+                ] as const).map((o) => (
+                  <Chip
+                    key={o.v}
+                    label={o.l}
+                    active={goalUnit === o.v}
+                    color={c}
+                    onPress={() => {
+                      setGoalUnit(o.v);
+                      if (o.v === 'pages' && goalUnit !== 'pages') setGoalAmt(4);
+                      if (o.v === 'times' && goalUnit !== 'times') setGoalAmt(100);
+                    }}
+                  />
+                ))}
+              </View>
+              {goalUnit !== 'none' && (
+                <View style={[st.goalBox, { backgroundColor: t.surface, borderColor: t.line }]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Tap hitSlop={6} onPress={() => (haptic('select'), setGoalAmt((x) => Math.max(1, x - (goalUnit === 'pages' ? 1 : 10))))} style={[st.round, { backgroundColor: t.surfaceAlt }]}>
+                      <Ionicons name="remove" size={18} color={t.textSoft} />
+                    </Tap>
+                    <View style={{ flex: 1, alignItems: 'center' }}>
+                      <Txt w="extrabold" size={26} color={c}>
+                        {goalAmt}
+                      </Txt>
+                      <Txt w="semibold" size={12.5} muted>
+                        {goalUnit === 'pages' ? (goalAmt === 1 ? 'page a day' : 'pages a day') : 'times · tap counter'}
+                      </Txt>
+                    </View>
+                    <Tap hitSlop={6} onPress={() => (haptic('select'), setGoalAmt((x) => x + (goalUnit === 'pages' ? 1 : 10)))} style={[st.round, { backgroundColor: t.surfaceAlt }]}>
+                      <Ionicons name="add" size={18} color={t.textSoft} />
+                    </Tap>
+                  </View>
+                  {goalUnit === 'times' && (
+                    <View style={[st.wrap, { justifyContent: 'center', marginTop: 10 }]}>
+                      {COUNTS.map((n) => (
+                        <Chip key={n} label={`${n}×`} active={goalAmt === n} color={c} onPress={() => setGoalAmt(n)} />
+                      ))}
+                    </View>
+                  )}
+                  <Txt size={12.5} muted style={{ marginTop: 10, textAlign: 'center' }}>
+                    {goalUnit === 'pages'
+                      ? `Ticking it off moves your Quran bookmark forward. At ${goalAmt}/day you finish in ${Math.ceil(604 / goalAmt)} days.`
+                      : 'Tick it to open the tasbih counter. It completes itself when you reach the count.'}
+                  </Txt>
+                </View>
               )}
 
               <SectionLabel>Repeat</SectionLabel>
@@ -367,6 +535,12 @@ const st = StyleSheet.create({
   colorDot: { width: 32, height: 32, borderRadius: 16, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
   dayChip: { width: 62, paddingVertical: 9, borderRadius: 16, alignItems: 'center' },
   segment: { flexDirection: 'row', borderRadius: 14, padding: 4 },
+  tpl: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth },
+  salahBox: { borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, padding: 14, marginTop: 12 },
+  prayerRow: { flexDirection: 'row', gap: 6 },
+  prayerChip: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 14, gap: 2 },
+  goalBox: { borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, padding: 14, marginTop: 12 },
+  round: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   segItem: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 11 },
   timeCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderRadius: 20, borderWidth: 1.5, padding: 16, marginTop: 12 },
   wheelBox: { borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, marginTop: 10, paddingVertical: 4 },

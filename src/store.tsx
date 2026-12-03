@@ -1,9 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { Occurrence, Settings, Task } from './types';
+import { DEFAULT_PRAYER, resolveStart } from './prayer';
+import type { Occurrence, Quran, Settings, Task } from './types';
 import { occursOn, todayKey, uid } from './time';
 
-const KEY = 'daybloom:v1';
+const KEY = 'daybloom:v1'; // storage key kept from the first version so data carries over
+const QURAN_PAGES = 604;
 
 export const DEFAULT_SETTINGS: Settings = {
   onboarded: false,
@@ -16,6 +18,8 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultReminder: 5,
   theme: 'system',
   use24h: false,
+  salahCardDismissed: false,
+  prayer: DEFAULT_PRAYER,
 };
 
 interface State {
@@ -23,6 +27,8 @@ interface State {
   done: Record<string, true>;
   skips: Record<string, true>;
   settings: Settings;
+  counts: Record<string, number>;
+  quran: Quran;
 }
 
 interface Ctx extends State {
@@ -33,6 +39,9 @@ interface Ctx extends State {
   skipOccurrence: (id: string, date: string) => void;
   toggleDone: (key: string) => void;
   updateSettings: (p: Partial<Settings>) => void;
+  updatePrayer: (p: Partial<Settings['prayer']>) => void;
+  setCount: (key: string, n: number, goal?: number) => void;
+  moveQuran: (delta: number) => void;
   occurrencesFor: (date: string) => Occurrence[];
   seedSampleDay: () => void;
   resetAll: () => void;
@@ -40,7 +49,22 @@ interface Ctx extends State {
 
 const StoreCtx = createContext<Ctx | null>(null);
 
-const empty: State = { tasks: [], done: {}, skips: {}, settings: DEFAULT_SETTINGS };
+const empty: State = { tasks: [], done: {}, skips: {}, settings: DEFAULT_SETTINGS, counts: {}, quran: { page: 0, khatms: 0 } };
+
+function moveBookmark(q: Quran, delta: number): Quran {
+  let page = q.page + delta;
+  let khatms = q.khatms;
+  while (page >= QURAN_PAGES) {
+    page -= QURAN_PAGES;
+    khatms++;
+  }
+  while (page < 0) {
+    if (khatms === 0) return { page: 0, khatms: 0 };
+    page += QURAN_PAGES;
+    khatms--;
+  }
+  return { page, khatms };
+}
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<State>(empty);
@@ -52,11 +76,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .then((raw) => {
         if (raw) {
           const p = JSON.parse(raw) as Partial<State>;
+          const settings = { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) };
+          const pr = { ...DEFAULT_PRAYER, ...(p.settings?.prayer ?? {}) };
+          pr.adjust = { ...DEFAULT_PRAYER.adjust, ...(pr.adjust ?? {}) };
+          pr.alert = { ...DEFAULT_PRAYER.alert, ...(pr.alert ?? {}) };
           setState({
             tasks: p.tasks ?? [],
             done: p.done ?? {},
             skips: p.skips ?? {},
-            settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) },
+            settings: { ...settings, prayer: pr },
+            counts: p.counts ?? {},
+            quran: p.quran ?? { page: 0, khatms: 0 },
           });
         }
       })
@@ -84,16 +114,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const skipOccurrence = useCallback((id: string, date: string) => {
     setState((s) => ({ ...s, skips: { ...s.skips, [`${id}@${date}`]: true } }));
   }, []);
+  /** Marks an occurrence (or a prayer, key "prayer:fajr@date") done/undone. Reading goals move the Quran bookmark. */
   const toggleDone = useCallback((key: string) => {
     setState((s) => {
       const done = { ...s.done };
-      if (done[key]) delete done[key];
+      const was = !!done[key];
+      if (was) delete done[key];
       else done[key] = true;
-      return { ...s, done };
+      const task = s.tasks.find((t) => t.id === key.split('@')[0]);
+      let quran = s.quran;
+      if (task?.goal?.unit === 'pages') quran = moveBookmark(quran, was ? -task.goal.amount : task.goal.amount);
+      return { ...s, done, quran };
     });
   }, []);
+  /** Tasbih count for an occurrence; reaching the goal marks it done. */
+  const setCount = useCallback((key: string, n: number, goal?: number) => {
+    setState((s) => {
+      const counts = { ...s.counts, [key]: n };
+      const done = { ...s.done };
+      if (goal && n >= goal) done[key] = true;
+      return { ...s, counts, done };
+    });
+  }, []);
+  const moveQuran = useCallback((delta: number) => setState((s) => ({ ...s, quran: moveBookmark(s.quran, delta) })), []);
   const updateSettings = useCallback((p: Partial<Settings>) => {
     setState((s) => ({ ...s, settings: { ...s.settings, ...p } }));
+  }, []);
+
+  const updatePrayer = useCallback((p: Partial<Settings['prayer']>) => {
+    setState((s) => ({ ...s, settings: { ...s.settings, prayer: { ...s.settings.prayer, ...p } } }));
   }, []);
 
   const seedSampleDay = useCallback(() => {
@@ -137,14 +186,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         .filter((t) => occursOn(t, date) && !state.skips[`${t.id}@${date}`])
         .map((t) => {
           const key = `${t.id}@${date}`;
-          return { task: t, date, key, done: !!state.done[key] };
+          return { task: t, date, key, done: !!state.done[key], start: resolveStart(t, date, state.settings) };
         })
-        .sort((a, b) => {
-          const sa = a.task.start ?? 99999;
-          const sb = b.task.start ?? 99999;
-          return sa - sb || a.task.createdAt - b.task.createdAt;
-        }),
-    [state.tasks, state.skips, state.done],
+        .sort((a, b) => (a.start ?? 99999) - (b.start ?? 99999) || a.task.createdAt - b.task.createdAt),
+    [state.tasks, state.skips, state.done, state.settings],
   );
 
   const value = useMemo<Ctx>(
@@ -157,11 +202,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       skipOccurrence,
       toggleDone,
       updateSettings,
+      updatePrayer,
+      setCount,
+      moveQuran,
       occurrencesFor,
       seedSampleDay,
       resetAll,
     }),
-    [state, ready, addTask, updateTask, deleteTask, skipOccurrence, toggleDone, updateSettings, occurrencesFor, seedSampleDay, resetAll],
+    [state, ready, addTask, updateTask, deleteTask, skipOccurrence, toggleDone, updateSettings, updatePrayer, setCount, moveQuran, occurrencesFor, seedSampleDay, resetAll],
   );
 
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;

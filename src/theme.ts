@@ -16,16 +16,17 @@ export const COLOR_KEYS = Object.keys(TASK_COLORS) as ColorKey[];
 
 const light = {
   dark: false,
-  bg: '#F7F5F2',
+  bg: '#F6F5F0',
   surface: '#FFFFFF',
   surfaceAlt: '#F0EDE8',
   text: '#1D1B26',
   textSoft: '#4A4757',
   muted: '#9591A1',
   line: '#E9E5DF',
-  primary: '#FF6A55',
+  primary: '#0E9F7E',
   primaryText: '#FFFFFF',
-  gradient: ['#FFA05A', '#FF6A55', '#F25C8A'] as readonly [string, string, string],
+  gold: '#C99A2E',
+  gradient: ['#1DB58E', '#0E9077', '#0B6E6E'] as readonly [string, string, string],
   overlay: 'rgba(20,18,30,0.38)',
   danger: '#E5484D',
 };
@@ -39,9 +40,10 @@ const dark: typeof light = {
   textSoft: '#C9C5D3',
   muted: '#878396',
   line: '#2A2834',
-  primary: '#FF7A66',
+  primary: '#2CC59A',
   primaryText: '#FFFFFF',
-  gradient: ['#FF9A57', '#FF6A55', '#E8558A'] as const,
+  gold: '#F2C760',
+  gradient: ['#1DB58E', '#0E9077', '#0B6E6E'] as const,
   overlay: 'rgba(0,0,0,0.55)',
   danger: '#FF6369',
 };

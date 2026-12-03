@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
@@ -10,6 +10,7 @@ import { useTheme } from '../theme';
 import { fromKey, greeting, minutesNow, monthName, relativeDayLabel, todayKey, weekdayLong } from '../time';
 import { Logo } from './Logo';
 import { NowCard } from './NowCard';
+import { SalahScreen } from './Salah';
 import { SettingsScreen } from './Settings';
 import { SheetTarget, TaskSheet } from './TaskSheet';
 import { Timeline } from './Timeline';
@@ -20,7 +21,12 @@ export function Today() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const now = useNow(1000);
-  const { occurrencesFor, seedSampleDay } = useStore();
+  const { occurrencesFor, seedSampleDay, settings, updateSettings } = useStore();
+  const [salahOpen, setSalahOpen] = useState(false);
+  // Fresh from onboarding with prayer times switched on: ask for the location right away.
+  useEffect(() => {
+    if (settings.prayer.enabled && settings.prayer.lat === null) setSalahOpen(true);
+  }, []);
   const [selected, setSelected] = useState(todayKey());
   const [sheet, setSheet] = useState<SheetTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -50,6 +56,9 @@ export function Today() {
             </Txt>
           </View>
           {!empty && <ProgressRing done={done} total={occ.length} />}
+          <Tap accessibilityLabel="Salah" onPress={() => setSalahOpen(true)} style={[st.iconBtn, { backgroundColor: t.surface, borderColor: t.line }]}>
+            <Txt size={20}>🕌</Txt>
+          </Tap>
           <Tap accessibilityLabel="Settings" onPress={() => setSettingsOpen(true)} style={[st.iconBtn, { backgroundColor: t.surface, borderColor: t.line }]}>
             <Ionicons name="settings-outline" size={20} color={t.text} />
           </Tap>
@@ -58,6 +67,23 @@ export function Today() {
         <View style={{ marginTop: 18 }}>
           <WeekStrip selected={selected} onSelect={setSelected} />
         </View>
+
+        {!settings.prayer.enabled && !settings.salahCardDismissed && (
+          <Tap onPress={() => setSalahOpen(true)} scale={0.98} style={[st.invite, { backgroundColor: t.surface, borderColor: t.primary + '40' }]}>
+            <Txt size={30}>🕌</Txt>
+            <View style={{ flex: 1 }}>
+              <Txt w="bold" size={15.5}>
+                Plan your day around Salah
+              </Txt>
+              <Txt size={13} muted>
+                Prayer times with adhan, Quran & dhikr
+              </Txt>
+            </View>
+            <Tap accessibilityLabel="Dismiss" hitSlop={10} onPress={() => updateSettings({ salahCardDismissed: true })}>
+              <Ionicons name="close" size={18} color={t.muted} />
+            </Tap>
+          </Tap>
+        )}
 
         {isToday && <NowCard occ={occ} now={now} onOpen={(o) => setSheet({ occ: o, date: o.date })} />}
 
@@ -89,6 +115,7 @@ export function Today() {
 
         <Timeline
           occ={occ}
+          date={selected}
           isToday={isToday}
           isPast={selected < today}
           now={now}
@@ -113,6 +140,7 @@ export function Today() {
 
       <TaskSheet target={sheet} onClose={() => setSheet(null)} />
       <SettingsScreen visible={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SalahScreen visible={salahOpen} onClose={() => setSalahOpen(false)} />
     </View>
   );
 }
@@ -153,8 +181,9 @@ const st = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   iconBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
   ring: { width: 46, height: 46 },
+  invite: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 22, borderWidth: 1.5, marginTop: 18 },
   empty: { alignItems: 'center', padding: 26, borderRadius: 26, borderWidth: StyleSheet.hairlineWidth, marginTop: 18 },
   emptyBtn: { paddingHorizontal: 18, paddingVertical: 12, borderRadius: 999 },
-  fab: { position: 'absolute', right: 22, shadowColor: '#FF6A55', shadowOpacity: 0.4, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 10, borderRadius: 32 },
+  fab: { position: 'absolute', right: 22, shadowColor: '#0E9F7E', shadowOpacity: 0.4, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 10, borderRadius: 32 },
   fabInner: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
 });

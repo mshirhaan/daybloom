@@ -13,7 +13,8 @@ import { TimeWheel } from './WheelPicker';
 export function Onboarding() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { settings: s, updateSettings, seedSampleDay } = useStore();
+  const { settings: s, updateSettings, updatePrayer, seedSampleDay } = useStore();
+  const [salah, setSalah] = useState(true);
   const [step, setStep] = useState(0);
   const [which, setWhich] = useState<'wake' | 'bed'>('wake');
   const [sample, setSample] = useState(true);
@@ -23,6 +24,7 @@ export function Onboarding() {
     if (step < 2) return setStep(step + 1);
     await requestPermission();
     if (sample) seedSampleDay();
+    if (salah) updatePrayer({ enabled: true });
     updateSettings({ onboarded: true });
   };
 
@@ -39,17 +41,20 @@ export function Onboarding() {
           <View style={{ alignItems: 'center' }}>
             <Logo size={112} />
             <Txt w="extrabold" size={36} style={{ marginTop: 28, textAlign: 'center' }}>
-              Daybloom
+              Falah
+            </Txt>
+            <Txt w="bold" size={15} color={t.primary} style={{ marginTop: 2, textAlign: 'center' }}>
+              فلاح
             </Txt>
             <Txt w="medium" size={17} muted style={{ marginTop: 10, textAlign: 'center', lineHeight: 25 }}>
-              Plan your day in seconds.{'\n'}Gentle reminders keep you on track.
+              Plan your day around Salah.{'\n'}Gentle reminders keep you on track.
             </Txt>
             <View style={{ marginTop: 36, gap: 14, alignSelf: 'stretch' }}>
               {[
-                ['🗓️', 'A visual timeline of your whole day'],
-                ['⏳', 'Live countdown for what you’re doing now'],
-                ['🔔', 'Reminders that arrive right on time'],
-                ['💛', 'Free forever. No ads, no account.'],
+                ['🕌', 'Prayer times for your city, with adhan'],
+                ['🗓️', 'Your whole day on one calm timeline'],
+                ['📖', 'Quran, dhikr & durood that move with Salah'],
+                ['💚', 'Free forever. No ads, no account.'],
               ].map(([e, l]) => (
                 <View key={l} style={[st.feature, { backgroundColor: t.surface, borderColor: t.line }]}>
                   <Txt size={22}>{e}</Txt>
@@ -106,9 +111,21 @@ export function Onboarding() {
             <Txt w="medium" size={16} muted style={{ marginTop: 8, lineHeight: 23, textAlign: 'center' }}>
               {Platform.OS === 'web'
                 ? 'Reminders work in the iOS and Android apps.'
-                : 'Allow notifications so Daybloom can remind you before each task, tell you when time’s up, and wake you with your plan.'}
+                : 'Allow notifications so Falah can call the adhan, remind you before each task and wake you with your plan.'}
             </Txt>
             <View style={[st.sampleRow, { backgroundColor: t.surface, borderColor: t.line }]}>
+              <Txt size={22}>🕌</Txt>
+              <View style={{ flex: 1 }}>
+                <Txt w="bold" size={15}>
+                  Set up prayer times
+                </Txt>
+                <Txt size={13} muted>
+                  Next, choose your city for Salah times
+                </Txt>
+              </View>
+              <Toggle value={salah} onChange={setSalah} />
+            </View>
+            <View style={[st.sampleRow, { backgroundColor: t.surface, borderColor: t.line, marginTop: 10 }]}>
               <Txt size={22}>✨</Txt>
               <View style={{ flex: 1 }}>
                 <Txt w="bold" size={15}>

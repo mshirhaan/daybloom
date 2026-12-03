@@ -1,27 +1,45 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
+import { PRAYER_EMOJI, prayerLabel, PRAYERS, prayerTimesFor } from '../prayer';
 import { useStore } from '../store';
 import { TASK_COLORS, useTheme } from '../theme';
-import { fmtCountdown, fmtDuration, fmtTime, minutesNow } from '../time';
+import { fmtCountdown, fmtDuration, fmtTime, minutesNow, todayKey } from '../time';
 import type { Occurrence } from '../types';
 import { Txt } from './ui';
 
 /** The hero card: what's happening right now and how much time is left. */
 export function NowCard({ occ, now, onOpen }: { occ: Occurrence[]; now: Date; onOpen: (o: Occurrence) => void }) {
   const t = useTheme();
-  const { settings } = useStore();
+  const { settings, done } = useStore();
   const nowMin = minutesNow(now);
-  const timed = occ.filter((o) => o.task.start !== null);
-  const current = timed.find((o) => !o.done && nowMin >= o.task.start! && nowMin < o.task.start! + Math.max(o.task.duration, 1));
-  const next = timed.find((o) => !o.done && o.task.start! > nowMin);
+  const timed = occ.filter((o) => o.start !== null);
+  const current = timed.find((o) => !o.done && nowMin >= o.start! && nowMin < o.start! + Math.max(o.task.duration, 1));
+
+  // Upcoming things: unfinished tasks and today's remaining prayers.
+  const today = todayKey();
+  const times = prayerTimesFor(today, settings.prayer);
+  type Ev = { start: number; title: string; emoji: string; prayer: boolean };
+  const events: Ev[] = [
+    ...timed.filter((o) => !o.done && o.start! > nowMin).map((o) => ({ start: o.start!, title: o.task.title, emoji: o.task.emoji, prayer: false })),
+    ...(times
+      ? PRAYERS.filter((n) => times[n] > nowMin && !done[`prayer:${n}@${today}`]).map((n) => ({
+          start: times[n],
+          title: prayerLabel(n, times),
+          emoji: PRAYER_EMOJI[n],
+          prayer: true,
+        }))
+      : []),
+  ].sort((a, b) => a.start - b.start);
+  const next = events[0];
   const fmt = (m: number) => fmtTime(m, settings.use24h);
 
   let label: string, title: string, emoji: string, big: string, sub: string, progress: number | null = null;
   let colors: readonly [string, string, ...string[]] = t.gradient;
 
   if (current) {
-    const { start, duration, title: ti, emoji: em, color } = current.task;
+    const { duration, title: ti, emoji: em, color } = current.task;
+    const start = current.start;
     const end = start! + duration;
     const leftSec = (end - nowMin) * 60;
     label = 'Now';
@@ -32,7 +50,7 @@ export function NowCard({ occ, now, onOpen }: { occ: Occurrence[]; now: Date; on
     progress = duration ? Math.min(1, (nowMin - start!) / duration) : 1;
     const c = TASK_COLORS[color];
     colors = [c, shade(c, -18)];
-  } else if (nowMin < settings.wake) {
+  } else if (nowMin < settings.wake && !next?.prayer) {
     label = 'Sleeping';
     title = 'Rest well';
     emoji = '🌙';
@@ -40,11 +58,11 @@ export function NowCard({ occ, now, onOpen }: { occ: Occurrence[]; now: Date; on
     sub = `until wake-up at ${fmt(settings.wake)}`;
     colors = ['#5B5BD6', '#3E3A8C'];
   } else if (next) {
-    label = 'Free time';
-    title = `Next: ${next.task.title}`;
-    emoji = next.task.emoji;
-    big = fmtCountdown((next.task.start! - nowMin) * 60);
-    sub = `until ${fmt(next.task.start!)}`;
+    label = next.prayer ? 'Next prayer' : 'Free time';
+    title = next.prayer ? next.title : `Next: ${next.title}`;
+    emoji = next.emoji;
+    big = fmtCountdown((next.start - nowMin) * 60);
+    sub = `until ${fmt(next.start)}`;
   } else if (nowMin >= settings.bed - settings.windDownLead) {
     label = 'Wind down';
     title = 'Time to slow down';
@@ -63,7 +81,7 @@ export function NowCard({ occ, now, onOpen }: { occ: Occurrence[]; now: Date; on
     sub = `of free time until bedtime`;
   }
 
-  const nextAfter = current ? timed.find((o) => !o.done && o.task.start! >= current.task.start! + current.task.duration && o !== current) : null;
+  const nextAfter = current ? events.find((e) => e.start >= current.start! + current.task.duration) ?? null : null;
 
   return (
     <LinearGradient colors={colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.card}>
@@ -94,7 +112,7 @@ export function NowCard({ occ, now, onOpen }: { occ: Occurrence[]; now: Date; on
       )}
       {nextAfter && (
         <Txt w="semibold" size={13} color="rgba(255,255,255,0.9)" style={{ marginTop: 12 }} numberOfLines={1}>
-          Up next · {nextAfter.task.emoji} {nextAfter.task.title} at {fmt(nextAfter.task.start!)}
+          Up next · {nextAfter.emoji} {nextAfter.title} at {fmt(nextAfter.start)}
         </Txt>
       )}
     </LinearGradient>
