@@ -1,11 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Device from 'expo-device';
+import * as IntentLauncher from 'expo-intent-launcher';
 import * as Location from 'expo-location';
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Modal, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNow } from '../hooks';
-import { getPermission, requestPermission, sendTestNotification } from '../notifications';
+import { fmtHijri, hijriFor } from '../hijri';
+import { getPermission, hasExactAlarms, requestExactAlarms, requestPermission, sendTestNotification } from '../notifications';
 import {
   autoMethod,
   juzOfPage,
@@ -23,6 +26,7 @@ import { F, useTheme } from '../theme';
 import { addDays, dayShort, fmtCountdown, fmtTime, fromKey, minutesNow, todayKey } from '../time';
 import type { PrayerAlert, PrayerName } from '../types';
 import { Card, Chip, haptic, SectionLabel, Tap, Toggle, Txt } from './ui';
+import { QiblaScreen } from './Qibla';
 import { Tasbih } from './Tasbih';
 import { TimeWheel } from './WheelPicker';
 
@@ -70,6 +74,39 @@ export function SalahScreen({ visible, onClose }: { visible: boolean; onClose: (
   );
 }
 
+/** Android 14+ doesn't allow precise alarms by default; without it the adhan can be minutes late. */
+function askExactAlarms() {
+  Alert.alert(
+    'Play the adhan on time',
+    'Android may delay reminders by a few minutes to save battery. Allow Falah to use exact timing so the adhan plays right on time.',
+    [
+      { text: 'Not now', style: 'cancel' },
+      { text: 'Allow', onPress: () => requestExactAlarms() },
+    ],
+  );
+}
+
+/** Brand-specific steps: some phones stop background alarms unless the app is allowed. */
+function batterySteps(): string {
+  const m = (Device.manufacturer ?? '').toLowerCase();
+  if (m.includes('xiaomi') || m.includes('redmi') || m.includes('poco'))
+    return 'Settings → Apps → Falah → Battery saver → No restrictions. Also turn on Autostart for Falah.';
+  if (m.includes('samsung')) return 'Settings → Apps → Falah → Battery → Unrestricted. Also remove Falah from “Sleeping apps”.';
+  if (m.includes('oppo') || m.includes('realme') || m.includes('oneplus'))
+    return 'Settings → Apps → Falah → Battery usage → allow background activity and Auto launch.';
+  if (m.includes('vivo') || m.includes('iqoo')) return 'Settings → Battery → Background power consumption → Falah → Allow. Also enable Autostart.';
+  if (m.includes('huawei') || m.includes('honor')) return 'Settings → Battery → App launch → Falah → Manage manually, and turn everything on.';
+  return 'Settings → Apps → Falah → Battery → Unrestricted (or “Don’t optimize”).';
+}
+
+async function openBatterySettings() {
+  try {
+    await IntentLauncher.startActivityAsync(IntentLauncher.ActivityAction.IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+  } catch {
+    Linking.openSettings();
+  }
+}
+
 /* ---------------- Setup: where are you? ---------------- */
 
 function Setup({ onDone, canCancel }: { onDone: () => void; canCancel: boolean }) {
@@ -84,8 +121,11 @@ function Setup({ onDone, canCancel }: { onDone: () => void; canCancel: boolean }
   const choose = (lat: number, lng: number, place: string) => {
     haptic('success');
     updatePrayer({ enabled: true, lat, lng, place, method: autoMethod(lat, lng) });
-    requestPermission().catch(() => {});
     onDone();
+    (async () => {
+      await requestPermission().catch(() => false);
+      if (Platform.OS === 'android' && !(await hasExactAlarms())) askExactAlarms();
+    })();
   };
 
   const useGps = async () => {
@@ -238,7 +278,7 @@ function Main({ onChangePlace }: { onChangePlace: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const now = useNow(1000);
-  const { settings, done, toggleDone, updatePrayer, quran, moveQuran } = useStore();
+  const { settings, done, toggleDone, updatePrayer, updateSettings, quran, moveQuran } = useStore();
   const p = settings.prayer;
   const today = todayKey();
   const times = prayerTimesFor(today, p)!;
@@ -247,9 +287,14 @@ function Main({ onChangePlace }: { onChangePlace: () => void }) {
   const [tasbih, setTasbih] = useState(false);
   const [jumuahOpen, setJumuahOpen] = useState(false);
   const [perm, setPerm] = useState(true);
+  const [exact, setExact] = useState(true);
+  const [qibla, setQibla] = useState(false);
+  const [batteryOpen, setBatteryOpen] = useState(false);
   useEffect(() => {
     getPermission().then(setPerm);
+    hasExactAlarms().then(setExact);
   }, []);
+  const hijri = hijriFor(today, p, settings.hijriAdjust);
 
   // Next prayer (today, or Fajr tomorrow).
   let nextName: PrayerName = 'fajr';
@@ -290,7 +335,42 @@ function Main({ onChangePlace }: { onChangePlace: () => void }) {
         <Txt w="semibold" size={13} color="rgba(255,255,255,0.85)">
           Sunrise {fmt(times.sunrise)} · {p.madhab === 'hanafi' ? 'Hanafi' : 'Shafi’i'} Asr
         </Txt>
+        <View style={st.heroHijri}>
+          <Txt w="bold" size={13.5} color="#fff">
+            🌙 {fmtHijri(hijri)}
+          </Txt>
+          <Txt w="semibold" size={14} color="rgba(255,255,255,0.9)">
+            {hijri.day} {hijri.monthNameAr}
+          </Txt>
+        </View>
       </LinearGradient>
+
+      <Tap onPress={() => setQibla(true)} style={[st.tasbihBtn, { backgroundColor: t.surface, borderColor: t.line }]}>
+        <Txt size={26}>🕋</Txt>
+        <View style={{ flex: 1 }}>
+          <Txt w="bold" size={16}>
+            Qibla direction
+          </Txt>
+          <Txt size={12.5} muted>
+            Live compass pointing to the Kaaba
+          </Txt>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={t.muted} />
+      </Tap>
+
+      {Platform.OS === 'android' && !exact && (
+        <Tap onPress={async () => setExact(await requestExactAlarms())} style={[st.banner, { backgroundColor: t.primary }]}>
+          <Ionicons name="alarm" size={18} color="#fff" />
+          <View style={{ flex: 1 }}>
+            <Txt w="bold" size={14} color="#fff">
+              Allow on-time adhan
+            </Txt>
+            <Txt size={12.5} color="rgba(255,255,255,0.9)">
+              Without this, Android may play it a few minutes late. Tap to allow.
+            </Txt>
+          </View>
+        </Tap>
+      )}
 
       {Platform.OS !== 'web' && !perm && (
         <Tap onPress={async () => setPerm(await requestPermission())} style={[st.banner, { backgroundColor: t.gold }]}>
@@ -352,6 +432,45 @@ function Main({ onChangePlace }: { onChangePlace: () => void }) {
       <Txt size={12.5} muted style={{ marginTop: 8 }}>
         Tap the bell to switch between 🔊 adhan, 🔔 notification and 🔕 silent. Tick a prayer once you’ve prayed.
       </Txt>
+
+      {Platform.OS === 'android' && (
+        <Card style={{ marginTop: 14 }}>
+          <Tap onPress={() => setBatteryOpen((x) => !x)} scale={0.98} style={st.row}>
+            <Txt size={19} style={{ width: 30 }}>
+              🔋
+            </Txt>
+            <View style={{ flex: 1 }}>
+              <Txt w="semibold" size={15}>
+                Adhan late or not playing?
+              </Txt>
+              <Txt size={12.5} muted>
+                Some phones block alarms to save battery
+              </Txt>
+            </View>
+            <Ionicons name={batteryOpen ? 'chevron-up' : 'chevron-down'} size={18} color={t.muted} />
+          </Tap>
+          {batteryOpen && (
+            <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+              <Txt size={13.5} color={t.textSoft} style={{ lineHeight: 20 }}>
+                {Device.manufacturer ? `On your ${Device.manufacturer} phone: ` : ''}
+                {batterySteps()}
+              </Txt>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+                <Tap onPress={openBatterySettings} style={[st.smallBtn, { backgroundColor: t.primary }]}>
+                  <Txt w="bold" size={13.5} color="#fff">
+                    Battery settings
+                  </Txt>
+                </Tap>
+                <Tap onPress={() => Linking.openSettings()} style={[st.smallBtn, { backgroundColor: t.surfaceAlt }]}>
+                  <Txt w="bold" size={13.5} color={t.textSoft}>
+                    App settings
+                  </Txt>
+                </Tap>
+              </View>
+            </View>
+          )}
+        </Card>
+      )}
 
       <SectionLabel>{`This week · ${weekDone} of 35`}</SectionLabel>
       <Card style={{ padding: 14 }}>
@@ -455,6 +574,31 @@ function Main({ onChangePlace }: { onChangePlace: () => void }) {
         {jumuahOpen && p.jumuah !== null && <TimeWheel value={p.jumuah} onChange={(v) => updatePrayer({ jumuah: v })} use24h={settings.use24h} />}
       </Card>
 
+      <Txt w="semibold" size={13} muted style={{ marginTop: 18, marginBottom: 2 }}>
+        Hijri date
+      </Txt>
+      <Txt size={12.5} muted style={{ marginBottom: 8 }}>
+        Calculated from the moon for your location. If your local moon-sighting announcement differs, adjust by a day.
+      </Txt>
+      <Card>
+        <View style={st.adjRow}>
+          <View style={{ flex: 1 }}>
+            <Txt w="bold" size={15}>
+              {fmtHijri(hijri)}
+            </Txt>
+            <Txt size={12.5} muted>
+              {settings.hijriAdjust === 0 ? 'No adjustment' : `${settings.hijriAdjust > 0 ? '+' : ''}${settings.hijriAdjust} day`}
+            </Txt>
+          </View>
+          <Tap hitSlop={6} onPress={() => (haptic('select'), updateSettings({ hijriAdjust: Math.max(-2, settings.hijriAdjust - 1) }))} style={[st.stepBtn, { backgroundColor: t.surfaceAlt }]}>
+            <Ionicons name="remove" size={16} color={t.textSoft} />
+          </Tap>
+          <Tap hitSlop={6} onPress={() => (haptic('select'), updateSettings({ hijriAdjust: Math.min(2, settings.hijriAdjust + 1) }))} style={[st.stepBtn, { backgroundColor: t.surfaceAlt, marginLeft: 8 }]}>
+            <Ionicons name="add" size={16} color={t.textSoft} />
+          </Tap>
+        </View>
+      </Card>
+
       <Txt w="semibold" size={13} muted style={{ marginTop: 18, marginBottom: 8 }}>
         Remind me before each prayer
       </Txt>
@@ -518,6 +662,7 @@ function Main({ onChangePlace }: { onChangePlace: () => void }) {
       </Tap>
 
       <Tasbih visible={tasbih} title="Tasbih" onClose={() => setTasbih(false)} />
+      <QiblaScreen visible={qibla} onClose={() => setQibla(false)} />
     </ScrollView>
   );
 }
@@ -555,6 +700,8 @@ const st = StyleSheet.create({
   segment: { flexDirection: 'row', borderRadius: 14, padding: 4 },
   segItem: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 11 },
   hero: { borderRadius: 26, padding: 20, marginTop: 8 },
+  heroHijri: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.35)' },
+  smallBtn: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12 },
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   badge: { backgroundColor: 'rgba(255,255,255,0.22)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 18, marginTop: 14 },

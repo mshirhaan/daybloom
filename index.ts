@@ -1,5 +1,8 @@
 import { registerRootComponent } from 'expo';
 
+// Defines the background reminder-refresh task; must load before the app renders.
+import './src/background';
+
 import App from './App';
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

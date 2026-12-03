@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
+import { fmtHijri, hijriFor } from '../hijri';
 import { useNow } from '../hooks';
 import { useStore } from '../store';
 import { useTheme } from '../theme';
@@ -53,6 +54,9 @@ export function Today() {
                   {fromKey(selected).getDate()}
                 </Txt>
               )}
+            </Txt>
+            <Txt w="semibold" size={13} color={t.primary} numberOfLines={1}>
+              🌙 {fmtHijri(hijriFor(selected, settings.prayer, settings.hijriAdjust))}
             </Txt>
           </View>
           {!empty && <ProgressRing done={done} total={occ.length} />}

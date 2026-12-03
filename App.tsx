@@ -13,6 +13,7 @@ import { AppState, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Onboarding } from './src/components/Onboarding';
 import { Today } from './src/components/Today';
+import { registerBackgroundRefresh } from './src/background';
 import { setupChannels, syncReminders } from './src/notifications';
 import { StoreProvider, useStore } from './src/store';
 import { useTheme } from './src/theme';
@@ -25,6 +26,7 @@ function Root() {
 
   useEffect(() => {
     setupChannels().catch(() => {});
+    registerBackgroundRefresh();
   }, []);
 
   // Keep scheduled reminders in step with the plan (debounced), and refresh when the app reopens.

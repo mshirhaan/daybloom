@@ -73,6 +73,7 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark';
   use24h: boolean;
   salahCardDismissed: boolean;
+  hijriAdjust: number; // ±days to match the local moon-sighting announcement
   prayer: PrayerSettings;
 }
 

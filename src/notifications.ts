@@ -7,8 +7,9 @@ import { addDays, fmtDuration, fmtTime, fromKey, occursOn, todayKey } from './ti
 export const ADHAN_FILE = 'adhan.wav';
 
 const isWeb = Platform.OS === 'web';
-const HORIZON_DAYS = 7;
-const MAX_SCHEDULED = 60; // iOS keeps at most 64 pending local notifications
+// iOS keeps at most 64 pending local notifications; Android has no such limit, so plan further ahead there.
+const HORIZON_DAYS = Platform.OS === 'android' ? 14 : 7;
+const MAX_SCHEDULED = Platform.OS === 'android' ? 400 : 60;
 
 if (!isWeb) {
   Notifications.setNotificationHandler({

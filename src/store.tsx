@@ -4,7 +4,8 @@ import { DEFAULT_PRAYER, resolveStart } from './prayer';
 import type { Occurrence, Quran, Settings, Task } from './types';
 import { occursOn, todayKey, uid } from './time';
 
-const KEY = 'daybloom:v1'; // storage key kept from the first version so data carries over
+export const STORAGE_KEY = 'daybloom:v1';
+const KEY = STORAGE_KEY; // storage key kept from the first version so data carries over
 const QURAN_PAGES = 604;
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -19,10 +20,11 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   use24h: false,
   salahCardDismissed: false,
+  hijriAdjust: 0,
   prayer: DEFAULT_PRAYER,
 };
 
-interface State {
+export interface State {
   tasks: Task[];
   done: Record<string, true>;
   skips: Record<string, true>;
@@ -51,6 +53,28 @@ const StoreCtx = createContext<Ctx | null>(null);
 
 const empty: State = { tasks: [], done: {}, skips: {}, settings: DEFAULT_SETTINGS, counts: {}, quran: { page: 0, khatms: 0 } };
 
+/** Reads saved state, filling in defaults for anything added in newer versions. */
+export function parseState(raw: string | null): State | null {
+  if (!raw) return null;
+  try {
+    const p = JSON.parse(raw) as Partial<State>;
+    const settings = { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) };
+    const pr = { ...DEFAULT_PRAYER, ...(p.settings?.prayer ?? {}) };
+    pr.adjust = { ...DEFAULT_PRAYER.adjust, ...(pr.adjust ?? {}) };
+    pr.alert = { ...DEFAULT_PRAYER.alert, ...(pr.alert ?? {}) };
+    return {
+      tasks: p.tasks ?? [],
+      done: p.done ?? {},
+      skips: p.skips ?? {},
+      settings: { ...settings, prayer: pr },
+      counts: p.counts ?? {},
+      quran: p.quran ?? { page: 0, khatms: 0 },
+    };
+  } catch {
+    return null;
+  }
+}
+
 function moveBookmark(q: Quran, delta: number): Quran {
   let page = q.page + delta;
   let khatms = q.khatms;
@@ -74,21 +98,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     AsyncStorage.getItem(KEY)
       .then((raw) => {
-        if (raw) {
-          const p = JSON.parse(raw) as Partial<State>;
-          const settings = { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) };
-          const pr = { ...DEFAULT_PRAYER, ...(p.settings?.prayer ?? {}) };
-          pr.adjust = { ...DEFAULT_PRAYER.adjust, ...(pr.adjust ?? {}) };
-          pr.alert = { ...DEFAULT_PRAYER.alert, ...(pr.alert ?? {}) };
-          setState({
-            tasks: p.tasks ?? [],
-            done: p.done ?? {},
-            skips: p.skips ?? {},
-            settings: { ...settings, prayer: pr },
-            counts: p.counts ?? {},
-            quran: p.quran ?? { page: 0, khatms: 0 },
-          });
-        }
+        const parsed = parseState(raw);
+        if (parsed) setState(parsed);
       })
       .catch(() => {})
       .finally(() => {
