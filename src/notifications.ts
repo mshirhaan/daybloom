@@ -7,9 +7,10 @@ import { addDays, fmtDuration, fmtTime, fromKey, occursOn, todayKey } from './ti
 export const ADHAN_FILE = 'adhan.wav';
 
 const isWeb = Platform.OS === 'web';
-// iOS keeps at most 64 pending local notifications; Android has no such limit, so plan further ahead there.
-const HORIZON_DAYS = Platform.OS === 'android' ? 14 : 7;
-const MAX_SCHEDULED = Platform.OS === 'android' ? 400 : 60;
+// iOS keeps at most 64 pending local notifications. Android allows ~500 alarms per app
+// (some phones fewer, and going over can crash), so stay well under that.
+const HORIZON_DAYS = 7;
+const MAX_SCHEDULED = Platform.OS === 'android' ? 150 : 60;
 
 if (!isWeb) {
   Notifications.setNotificationHandler({

@@ -3,7 +3,7 @@
     "name": "Falah",
     "slug": "falah",
     "scheme": "falah",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "description": "Falah: Muslim Day Planner. Plan your day around Salah with prayer times and adhan, Quran and dhikr tracking, a visual timeline and gentle reminders. Free forever.",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -11,7 +11,7 @@
     "backgroundColor": "#F6F5F0",
     "ios": {
       "bundleIdentifier": "app.falah.planner",
-      "buildNumber": "2",
+      "buildNumber": "3",
       "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
@@ -19,7 +19,7 @@
     },
     "android": {
       "package": "app.falah.planner",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#0E9077",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -80,7 +80,7 @@
           "isIosBackgroundLocationEnabled": false
         }
       ],
-      "expo-background-task"
+      "./plugins/withCrashLog"
     ]
   }
 }

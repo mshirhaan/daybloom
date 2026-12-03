@@ -11,9 +11,10 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { AppState, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { CrashReport } from './src/components/CrashReport';
 import { Onboarding } from './src/components/Onboarding';
 import { Today } from './src/components/Today';
-import { registerBackgroundRefresh } from './src/background';
+import { recordCrash } from './src/crash';
 import { setupChannels, syncReminders } from './src/notifications';
 import { StoreProvider, useStore } from './src/store';
 import { useTheme } from './src/theme';
@@ -26,7 +27,6 @@ function Root() {
 
   useEffect(() => {
     setupChannels().catch(() => {});
-    registerBackgroundRefresh();
   }, []);
 
   // Keep scheduled reminders in step with the plan (debounced), and refresh when the app reopens.
@@ -48,9 +48,25 @@ function Root() {
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <StatusBar style={t.dark ? 'light' : 'dark'} />
-      {settings.onboarded ? <Today /> : <Onboarding />}
+      <Guard>{settings.onboarded ? <Today /> : <Onboarding />}</Guard>
+      <CrashReport />
     </View>
   );
+}
+
+/** Catches render errors: records them and shows the report instead of closing the app. */
+class Guard extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(e: unknown) {
+    recordCrash(e, 'Screen error');
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <CrashReport onClose={() => this.setState({ failed: false })} />;
+  }
 }
 
 export default function App() {

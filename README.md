@@ -13,7 +13,7 @@
 - **Dhikr counts:** a task like "Durood ×100" opens a full-screen tasbih counter and completes itself at the target.
 - **Hijri date:** calculated from the moon for your location (Umm al-Qura rule in the Gulf, crescent-visibility rule elsewhere), with a ±day adjustment to match local announcements.
 - **Qibla:** a live compass pointing to the Kaaba, with distance.
-- **Reliable adhan:** a background refresh keeps reminders scheduled even if the app isn't opened (14 days ahead on Android). The app asks for exact-alarm permission and gives brand-specific battery-saver steps.
+- **Reliable adhan:** reminders are scheduled a week ahead and re-planned each time you open the app. The app asks for exact-alarm permission and gives brand-specific battery-saver steps.
 - **Quick-add templates:** Quran, morning and evening adhkar, Durood Sharif, Tasbih, Surah Al-Mulk, and Surah Al-Kahf on Fridays.
 
 | Welcome | Today | Salah | Around Salah |

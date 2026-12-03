@@ -1,7 +1,8 @@
 import { registerRootComponent } from 'expo';
 
-// Defines the background reminder-refresh task; must load before the app renders.
-import './src/background';
+import { installJsCrashHandler } from './src/crash';
+
+installJsCrashHandler();
 
 import App from './App';
 
