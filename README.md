@@ -6,6 +6,7 @@
 - **Prayer times for your city.** Calculated on the phone with the open-source [Adhan](https://github.com/batoulapps/adhan-js) library, so they're correct every day and work offline. Set your location with GPS or a city search.
 - **Calculation method** is picked automatically for your region (Karachi, Umm al-Qura, MWL, ISNA, Egyptian, Singapore, Diyanet and more) and can be changed. **Asr** defaults to Shafi'i and can be switched to Hanafi.
 - **Match your mosque:** nudge each prayer ± minutes, and set a fixed **Jumu'ah** time for Fridays.
+- **Time at each prayer:** set how long you usually spend at each salah (sunnah, adhkar, walking to the masjid) and Jumu'ah. Prayers show as blocks on the timeline, "after" tasks start once you're done, and the Now card counts down your time at the prayer.
 - **Alerts per prayer:** tap to cycle 🔊 adhan / 🔔 notification / 🔕 silent. A master switch mutes all adhan sound, and an optional reminder can come N minutes before each prayer.
 - **Prayer tracker:** tick each prayer, with a 7-day grid.
 - **Around Salah tasks:** pin any task *before* or *after* a prayer (e.g. Durood 10 min after Maghrib). It moves automatically as prayer times change.

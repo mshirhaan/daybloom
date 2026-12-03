@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { describeAnchor, PRAYER_AR, PRAYER_EMOJI, prayerLabel, PRAYERS, prayerTimesFor } from '../prayer';
+import { describeAnchor, PRAYER_AR, PRAYER_EMOJI, prayerLabel, PRAYERS, prayerSpend, prayerTimesFor } from '../prayer';
 import { useStore } from '../store';
 import { TASK_COLORS, tint, useTheme } from '../theme';
 import { fmtDuration, fmtTime, minutesNow } from '../time';
@@ -12,7 +12,7 @@ import { haptic, Tap, Txt } from './ui';
 type Row =
   | { kind: 'anchor'; min: number; emoji: string; title: string; sub: string; id: string }
   | { kind: 'task'; occ: Occurrence }
-  | { kind: 'prayer'; name: PrayerName; label: string; min: number; key: string }
+  | { kind: 'prayer'; name: PrayerName; label: string; min: number; end: number; key: string }
   | { kind: 'gap'; from: number; to: number }
   | { kind: 'now'; min: number };
 
@@ -52,8 +52,15 @@ export function Timeline({
     ...(dayTimes
       ? PRAYERS.map((name) => ({
           start: dayTimes[name],
-          end: dayTimes[name] + 10,
-          row: { kind: 'prayer', name, label: prayerLabel(name, dayTimes), min: dayTimes[name], key: `prayer:${name}@${date}` } as Row,
+          end: dayTimes[name] + prayerSpend(name, dayTimes, settings.prayer),
+          row: {
+            kind: 'prayer',
+            name,
+            label: prayerLabel(name, dayTimes),
+            min: dayTimes[name],
+            end: dayTimes[name] + prayerSpend(name, dayTimes, settings.prayer),
+            key: `prayer:${name}@${date}`,
+          } as Row,
         }))
       : []),
     { start: settings.bed, end: settings.bed, row: { kind: 'anchor' as const, id: 'bed', min: settings.bed, emoji: '🌙', title: 'Bedtime', sub: `Wind down from ${fmt(settings.bed - settings.windDownLead)}` } },
@@ -115,7 +122,7 @@ export function Timeline({
 
         if (r.kind === 'prayer') {
           const prayed = !!doneMap[r.key];
-          const past = isPast || (isToday && nowMin > r.min + 30);
+          const past = isPast || (isToday && nowMin >= r.end);
           return (
             <View key={r.key} style={s.row}>
               <Txt w="semibold" size={12.5} color={t.primary} style={s.time}>
@@ -133,7 +140,9 @@ export function Timeline({
                     {r.label} <Txt w="medium" size={13.5} color={t.primary}>{PRAYER_AR[r.name]}</Txt>
                   </Txt>
                   <Txt w="medium" size={12.5} muted>
-                    {prayed ? 'Prayed · alhamdulillah' : settings.prayer.alert[r.name] === 'off' ? 'Salah · no alert' : 'Salah'}
+                    {prayed
+                      ? 'Prayed · alhamdulillah'
+                      : `Until ${fmt(r.end)}${settings.prayer.alert[r.name] === 'off' ? ' · no alert' : ''}`}
                   </Txt>
                 </View>
                 <Check

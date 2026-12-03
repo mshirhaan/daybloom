@@ -34,6 +34,8 @@ export const DEFAULT_PRAYER: PrayerSettings = {
   adhanSound: true,
   before: null,
   jumuah: null,
+  spend: { fajr: 15, dhuhr: 20, asr: 15, maghrib: 15, isha: 25 },
+  spendJumuah: 45,
 };
 
 /** A sensible calculation method for where you are. Always changeable in settings. */
@@ -99,12 +101,20 @@ export const prayerLabel = (name: PrayerName, times: DayTimes | null) =>
   name === 'dhuhr' && times?.jumuah ? 'Jumu’ah' : PRAYER_LABEL[name];
 
 /** The start time of a task on a given date: follows its prayer if it is pinned to one. */
+/** How long the user usually spends at this prayer (the prayer's block on the timeline). */
+export function prayerSpend(name: PrayerName, times: DayTimes | null, p: PrayerSettings) {
+  if (name === 'dhuhr' && times?.jumuah) return p.spendJumuah ?? DEFAULT_PRAYER.spendJumuah;
+  return p.spend?.[name] ?? DEFAULT_PRAYER.spend[name];
+}
+
 export function resolveStart(task: Task, date: string, s: Settings): number | null {
   if (task.anchor && task.start !== null) {
     const times = prayerTimesFor(date, s.prayer);
     if (times) {
       const base = times[task.anchor.prayer];
-      return task.anchor.side === 'after' ? base + task.anchor.gap : base - task.anchor.gap - task.duration;
+      return task.anchor.side === 'after'
+        ? base + prayerSpend(task.anchor.prayer, times, s.prayer) + task.anchor.gap
+        : base - task.anchor.gap - task.duration;
     }
   }
   return task.start;

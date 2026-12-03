@@ -30,6 +30,8 @@ import { QiblaScreen } from './Qibla';
 import { Tasbih } from './Tasbih';
 import { TimeWheel } from './WheelPicker';
 
+const arabicDigits = (n: number) => String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[+d]);
+
 const NEXT_ALERT: Record<PrayerAlert, PrayerAlert> = { adhan: 'notify', notify: 'off', off: 'adhan' };
 const ALERT_ICON: Record<PrayerAlert, keyof typeof Ionicons.glyphMap> = { adhan: 'volume-high', notify: 'notifications', off: 'notifications-off-outline' };
 const ALERT_LABEL: Record<PrayerAlert, string> = { adhan: 'Adhan', notify: 'Notification', off: 'Silent' };
@@ -336,11 +338,11 @@ function Main({ onChangePlace }: { onChangePlace: () => void }) {
           Sunrise {fmt(times.sunrise)} · {p.madhab === 'hanafi' ? 'Hanafi' : 'Shafi’i'} Asr
         </Txt>
         <View style={st.heroHijri}>
-          <Txt w="bold" size={13.5} color="#fff">
+          <Txt w="bold" size={13.5} color="#fff" numberOfLines={1} adjustsFontSizeToFit>
             🌙 {fmtHijri(hijri)}
           </Txt>
-          <Txt w="semibold" size={14} color="rgba(255,255,255,0.9)">
-            {hijri.day} {hijri.monthNameAr}
+          <Txt w="semibold" size={15} color="rgba(255,255,255,0.9)" numberOfLines={1} adjustsFontSizeToFit style={{ marginTop: 4, writingDirection: 'rtl' }}>
+            {arabicDigits(hijri.day)} {hijri.monthNameAr} {arabicDigits(hijri.year)} هـ
           </Txt>
         </View>
       </LinearGradient>
@@ -623,6 +625,39 @@ function Main({ onChangePlace }: { onChangePlace: () => void }) {
       </View>
 
       <Txt w="semibold" size={13} muted style={{ marginTop: 18, marginBottom: 2 }}>
+        Time at each prayer
+      </Txt>
+      <Txt size={12.5} muted style={{ marginBottom: 8 }}>
+        Including sunnah, adhkar and walking to the masjid. Tasks “after” a prayer start once this time is up.
+      </Txt>
+      <Card>
+        {[...PRAYERS, 'jumuah' as const].map((name, i) => {
+          const v = name === 'jumuah' ? p.spendJumuah : p.spend[name];
+          const set = (n: number) => {
+            const x = Math.max(5, Math.min(120, n));
+            haptic('select');
+            updatePrayer(name === 'jumuah' ? { spendJumuah: x } : { spend: { ...p.spend, [name]: x } });
+          };
+          return (
+            <View key={name} style={[st.adjRow, i < 5 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line }]}>
+              <Txt w="semibold" size={15} style={{ flex: 1 }}>
+                {name === 'jumuah' ? 'Jumu’ah' : prayerLabel(name, null)}
+              </Txt>
+              <Tap hitSlop={6} onPress={() => set(v - 5)} style={[st.stepBtn, { backgroundColor: t.surfaceAlt }]}>
+                <Ionicons name="remove" size={16} color={t.textSoft} />
+              </Tap>
+              <Txt w="bold" size={14} style={{ width: 64, textAlign: 'center' }} color={t.primary}>
+                {v} min
+              </Txt>
+              <Tap hitSlop={6} onPress={() => set(v + 5)} style={[st.stepBtn, { backgroundColor: t.surfaceAlt }]}>
+                <Ionicons name="add" size={16} color={t.textSoft} />
+              </Tap>
+            </View>
+          );
+        })}
+      </Card>
+
+      <Txt w="semibold" size={13} muted style={{ marginTop: 18, marginBottom: 2 }}>
         Match your mosque
       </Txt>
       <Txt size={12.5} muted style={{ marginBottom: 8 }}>
@@ -700,7 +735,7 @@ const st = StyleSheet.create({
   segment: { flexDirection: 'row', borderRadius: 14, padding: 4 },
   segItem: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 11 },
   hero: { borderRadius: 26, padding: 20, marginTop: 8 },
-  heroHijri: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.35)' },
+  heroHijri: { alignItems: 'flex-start', marginTop: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.35)' },
   smallBtn: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12 },
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   badge: { backgroundColor: 'rgba(255,255,255,0.22)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },

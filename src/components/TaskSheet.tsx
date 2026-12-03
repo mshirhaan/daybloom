@@ -3,7 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { PRAYER_EMOJI, PRAYER_LABEL, PRAYERS, prayerTimesFor, resolveStart } from '../prayer';
+import { PRAYER_EMOJI, PRAYER_LABEL, prayerLabel, PRAYERS, prayerSpend, prayerTimesFor, resolveStart } from '../prayer';
 import { useStore } from '../store';
 import { COLOR_KEYS, ColorKey, F, TASK_COLORS, tint, useTheme } from '../theme';
 import { addDays, dayShort, fmtDuration, fmtTime, fromKey, minutesNow, relativeDayLabel, todayKey } from '../time';
@@ -31,15 +31,17 @@ const DURATIONS = [5, 10, 15, 30, 45, 60, 90, 120];
 
 type Template = Pick<Task, 'title' | 'emoji' | 'color' | 'duration' | 'repeat'> & { anchor: PrayerAnchor; goal?: Goal; friday?: boolean };
 const TEMPLATES: Template[] = [
-  { title: 'Quran', emoji: '📖', color: 'mint', duration: 20, repeat: 'daily', anchor: { prayer: 'fajr', side: 'after', gap: 15 }, goal: { unit: 'pages', amount: 4 } },
-  { title: 'Morning adhkar', emoji: '🌅', color: 'amber', duration: 10, repeat: 'daily', anchor: { prayer: 'fajr', side: 'after', gap: 10 } },
-  { title: 'Evening adhkar', emoji: '🌇', color: 'violet', duration: 10, repeat: 'daily', anchor: { prayer: 'asr', side: 'after', gap: 10 } },
-  { title: 'Durood Sharif', emoji: '🤲', color: 'pink', duration: 10, repeat: 'daily', anchor: { prayer: 'maghrib', side: 'after', gap: 10 }, goal: { unit: 'times', amount: 100 } },
-  { title: 'Tasbih', emoji: '📿', color: 'teal', duration: 5, repeat: 'daily', anchor: { prayer: 'isha', side: 'after', gap: 10 }, goal: { unit: 'times', amount: 100 } },
-  { title: 'Surah Al-Mulk', emoji: '🌙', color: 'slate', duration: 10, repeat: 'daily', anchor: { prayer: 'isha', side: 'after', gap: 30 } },
-  { title: 'Surah Al-Kahf', emoji: '🕋', color: 'sky', duration: 20, repeat: 'weekly', friday: true, anchor: { prayer: 'dhuhr', side: 'after', gap: 30 } },
+  { title: 'Quran', emoji: '📖', color: 'mint', duration: 20, repeat: 'daily', anchor: { prayer: 'fajr', side: 'after', gap: 0 }, goal: { unit: 'pages', amount: 4 } },
+  { title: 'Morning adhkar', emoji: '🌅', color: 'amber', duration: 10, repeat: 'daily', anchor: { prayer: 'fajr', side: 'after', gap: 0 } },
+  { title: 'Evening adhkar', emoji: '🌇', color: 'violet', duration: 10, repeat: 'daily', anchor: { prayer: 'asr', side: 'after', gap: 0 } },
+  { title: 'Durood Sharif', emoji: '🤲', color: 'pink', duration: 10, repeat: 'daily', anchor: { prayer: 'maghrib', side: 'after', gap: 0 }, goal: { unit: 'times', amount: 100 } },
+  { title: 'Tasbih', emoji: '📿', color: 'teal', duration: 5, repeat: 'daily', anchor: { prayer: 'isha', side: 'after', gap: 0 }, goal: { unit: 'times', amount: 100 } },
+  { title: 'Surah Al-Mulk', emoji: '🌙', color: 'slate', duration: 10, repeat: 'daily', anchor: { prayer: 'isha', side: 'after', gap: 0 } },
+  { title: 'Surah Al-Kahf', emoji: '🕋', color: 'sky', duration: 20, repeat: 'weekly', friday: true, anchor: { prayer: 'dhuhr', side: 'after', gap: 0 } },
 ];
-const GAPS = [5, 10, 15, 30, 45, 60];
+const GAPS = { after: [0, 5, 10, 15, 30], before: [0, 5, 10, 15, 30, 60] };
+const gapLabel = (g: number, side: 'before' | 'after') =>
+  g === 0 ? (side === 'after' ? 'Right after' : 'Right before') : side === 'after' ? `+${g} min` : `${g} min before`;
 const COUNTS = [33, 100, 300, 1000];
 const REMINDERS: { label: string; v: number | null }[] = [
   { label: 'None', v: null },
@@ -79,7 +81,7 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
   const timed = mode !== 'anytime';
   const [aPrayer, setAPrayer] = useState<PrayerName>('fajr');
   const [aSide, setASide] = useState<'before' | 'after'>('after');
-  const [aGap, setAGap] = useState(10);
+  const [aGap, setAGap] = useState(0);
   const [goalUnit, setGoalUnit] = useState<'none' | 'pages' | 'times'>('none');
   const [goalAmt, setGoalAmt] = useState(4);
   const [start, setStart] = useState(540);
@@ -102,7 +104,7 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
       setStart(target.occ!.start ?? e.start ?? 540);
       setAPrayer(e.anchor?.prayer ?? 'fajr');
       setASide(e.anchor?.side ?? 'after');
-      setAGap(e.anchor?.gap ?? 10);
+      setAGap(e.anchor?.gap ?? 0);
       setGoalUnit(e.goal?.unit ?? 'none');
       setGoalAmt(e.goal?.amount ?? 4);
       setDuration(e.duration || 30);
@@ -360,7 +362,7 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
                       </View>
                       <View style={[st.segment, { backgroundColor: t.surfaceAlt, marginTop: 12 }]}>
                         {(['before', 'after'] as const).map((sd) => (
-                          <Tap key={sd} onPress={() => (haptic('select'), setASide(sd))} style={[st.segItem, aSide === sd && { backgroundColor: t.surface }]}>
+                          <Tap key={sd} onPress={() => (haptic('select'), setASide(sd), !GAPS[sd].includes(aGap) && setAGap(0))} style={[st.segItem, aSide === sd && { backgroundColor: t.surface }]}>
                             <Txt w="semibold" size={14} color={aSide === sd ? t.text : t.muted}>
                               {sd === 'before' ? `Before ${PRAYER_LABEL[aPrayer]}` : `After ${PRAYER_LABEL[aPrayer]}`}
                             </Txt>
@@ -368,12 +370,18 @@ export function TaskSheet({ target, onClose }: { target: SheetTarget | null; onC
                         ))}
                       </View>
                       <View style={[st.wrap, { marginTop: 12 }]}>
-                        {GAPS.map((g) => (
-                          <Chip key={g} label={`${g} min ${aSide}`} active={aGap === g} color={t.primary} onPress={() => setAGap(g)} />
+                        {GAPS[aSide].map((g) => (
+                          <Chip key={g} label={gapLabel(g, aSide)} active={aGap === g} color={t.primary} onPress={() => setAGap(g)} />
                         ))}
                       </View>
                       <Txt w="medium" size={12.5} muted style={{ marginTop: 10 }}>
-                        Moves automatically as {PRAYER_LABEL[aPrayer]} time changes{dayTimes ? ` · ${PRAYER_LABEL[aPrayer]} is at ${fmt(dayTimes[aPrayer])} that day` : ''}.
+                        Moves automatically as {PRAYER_LABEL[aPrayer]} time changes
+                        {dayTimes
+                          ? aSide === 'after'
+                            ? ` · you're at ${prayerLabel(aPrayer, dayTimes)} ${fmt(dayTimes[aPrayer])}–${fmt(dayTimes[aPrayer] + prayerSpend(aPrayer, dayTimes, settings.prayer))} that day`
+                            : ` · ${prayerLabel(aPrayer, dayTimes)} is at ${fmt(dayTimes[aPrayer])} that day`
+                          : ''}
+                        .
                       </Txt>
                     </View>
                   )}

@@ -62,8 +62,15 @@ export function parseState(raw: string | null): State | null {
     const pr = { ...DEFAULT_PRAYER, ...(p.settings?.prayer ?? {}) };
     pr.adjust = { ...DEFAULT_PRAYER.adjust, ...(pr.adjust ?? {}) };
     pr.alert = { ...DEFAULT_PRAYER.alert, ...(pr.alert ?? {}) };
+    pr.spend = { ...DEFAULT_PRAYER.spend, ...(pr.spend ?? {}) };
+    let tasks = p.tasks ?? [];
+    // Before 1.2, "after a prayer" counted from the adhan. It now counts from when you finish
+    // (time spent at the prayer), so existing after-prayer tasks move to "right after", once.
+    if (p.settings?.prayer && !p.settings.prayer.spend) {
+      tasks = tasks.map((t) => (t.anchor?.side === 'after' ? { ...t, anchor: { ...t.anchor, gap: 0 } } : t));
+    }
     return {
-      tasks: p.tasks ?? [],
+      tasks,
       done: p.done ?? {},
       skips: p.skips ?? {},
       settings: { ...settings, prayer: pr },

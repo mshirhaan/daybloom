@@ -59,6 +59,8 @@ export interface PrayerSettings {
   adhanSound: boolean; // master switch: when off, adhan alerts arrive as normal notifications
   before: number | null; // extra reminder N minutes before each prayer
   jumuah: number | null; // fixed Friday prayer time (replaces Dhuhr on Fridays)
+  spend: Record<PrayerName, number>; // minutes usually spent at each prayer (sunnah, adhkar, walking to masjid)
+  spendJumuah: number; // the same for Jumu'ah (khutbah + salah)
 }
 
 export interface Settings {

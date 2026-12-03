@@ -139,7 +139,7 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
               Falah · فلاح
             </Txt>
             <Txt size={13} muted style={{ textAlign: 'center', marginTop: 4, lineHeight: 19 }}>
-              Muslim Day Planner · Version 1.1 · Free forever{'\n'}No ads, no account, no tracking.{'\n'}Your plans stay on this device.
+              Muslim Day Planner · Version 1.2 · Free forever{'\n'}No ads, no account, no tracking.{'\n'}Your plans stay on this device.
             </Txt>
             <Txt size={11.5} muted style={{ textAlign: 'center', marginTop: 10, lineHeight: 16 }}>
               Prayer times calculated with the open-source Adhan library.{'\n'}Adhan recording by Aaqib Azeez, CC BY-SA 4.0, via Wikimedia Commons.{'\n'}City search by Open-Meteo.

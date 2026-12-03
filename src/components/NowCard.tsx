@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { PRAYER_EMOJI, prayerLabel, PRAYERS, prayerTimesFor } from '../prayer';
+import { PRAYER_EMOJI, prayerLabel, PRAYERS, prayerSpend, prayerTimesFor } from '../prayer';
 import { useStore } from '../store';
 import { TASK_COLORS, useTheme } from '../theme';
 import { fmtCountdown, fmtDuration, fmtTime, minutesNow, todayKey } from '../time';
@@ -32,12 +32,26 @@ export function NowCard({ occ, now, onOpen }: { occ: Occurrence[]; now: Date; on
       : []),
   ].sort((a, b) => a.start - b.start);
   const next = events[0];
+  // Inside a prayer's block (time spent at the masjid / sunnah) and not ticked yet: the prayer comes first.
+  const inPrayer = times
+    ? PRAYERS.find((n) => !done[`prayer:${n}@${today}`] && nowMin >= times[n] && nowMin < times[n] + prayerSpend(n, times, settings.prayer))
+    : undefined;
   const fmt = (m: number) => fmtTime(m, settings.use24h);
 
   let label: string, title: string, emoji: string, big: string, sub: string, progress: number | null = null;
   let colors: readonly [string, string, ...string[]] = t.gradient;
 
-  if (current) {
+  if (inPrayer && times) {
+    const start = times[inPrayer];
+    const spend = prayerSpend(inPrayer, times, settings.prayer);
+    const end = start + spend;
+    label = 'Now';
+    title = prayerLabel(inPrayer, times);
+    emoji = PRAYER_EMOJI[inPrayer];
+    big = fmtCountdown((end - nowMin) * 60);
+    sub = `left · until ${fmt(end)}`;
+    progress = Math.min(1, (nowMin - start) / spend);
+  } else if (current) {
     const { duration, title: ti, emoji: em, color } = current.task;
     const start = current.start;
     const end = start! + duration;
@@ -81,13 +95,14 @@ export function NowCard({ occ, now, onOpen }: { occ: Occurrence[]; now: Date; on
     sub = `of free time until bedtime`;
   }
 
-  const nextAfter = current ? events.find((e) => e.start >= current.start! + current.task.duration) ?? null : null;
+  const busyUntil = inPrayer && times ? times[inPrayer] + prayerSpend(inPrayer, times, settings.prayer) : current ? current.start! + current.task.duration : null;
+  const nextAfter = busyUntil !== null ? events.find((e) => e.start >= busyUntil) ?? null : null;
 
   return (
     <LinearGradient colors={colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.card}>
       <View style={s.top}>
         <View style={s.badge}>
-          {current && <View style={s.live} />}
+          {(current || inPrayer) && <View style={s.live} />}
           <Txt w="bold" size={11} color="#fff" style={{ letterSpacing: 1, textTransform: 'uppercase' }}>
             {label}
           </Txt>
